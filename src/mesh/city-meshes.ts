@@ -11,13 +11,17 @@ import {
   Mesh,
   MeshStandardMaterial,
   PlaneGeometry,
+  ShapeUtils,
+  Vector2,
   Quaternion,
   Vector3,
 } from "three";
 import type { CityBuilding, CityData } from "../core/city";
 import type { District } from "../core/blocks";
 import { mulberry32 } from "../core/noise";
-import { RoadGeometry, type RoadSlot } from "./roads-geometry";
+import { heightAt } from "../core/data";
+import { KERB } from "../core/network";
+import { clipConvex, RoadGeometry, type RoadSlot } from "./roads-geometry";
 
 /** Colours for everything drawn. Any left out keeps its default. */
 export interface CityPalette {
@@ -62,6 +66,8 @@ export interface CityMeshOptions {
   shadows?: boolean;
   /** Draw the ground plane (default true). */
   ground?: boolean;
+  /** Show reserved pedestrian alleys as contrasting paving (default true). */
+  alleyPaving?: boolean;
 }
 
 /** Everything of a city as one group: ground, roads, buildings, trees. */
@@ -72,9 +78,41 @@ export function buildCityMeshes(city: CityData, options: CityMeshOptions = {}): 
   group.name = "city";
   if (options.ground ?? true) group.add(buildGround(city, palette, shadows));
   group.add(buildRoadMeshes(city, palette, shadows));
+  if (options.alleyPaving ?? true) {
+    const paving = buildAlleyPaving(city, shadows);
+    if (paving) group.add(paving);
+  }
   group.add(buildBuildingMeshes(city.buildings, palette, shadows));
   if (city.trees.length) group.add(buildTreeMeshes(city.trees, palette, shadows));
   return group;
+}
+
+/** Clip each block triangle separately so concave edges never bridge across streets. */
+function buildAlleyPaving(city: CityData, shadows: boolean): Mesh | undefined {
+  const positions: number[] = [];
+  const shapes = new Map(city.blocks.map(({ shape }) => [shape.key, shape.outline]));
+  for (const { key, alley } of city.terrain.blocks ?? []) {
+    const outline = shapes.get(key);
+    if (!alley || !outline) continue;
+    const triangles = ShapeUtils.triangulateShape(outline.map(([x, z]) => new Vector2(x, z)), []);
+    for (const tri of triangles) {
+      const poly = clipConvex(tri.map((i) => [...outline[i]!, 0, 0, 0]), alley);
+      for (let i = 1; i + 1 < poly.length; i++) {
+        for (const [x, z] of [poly[0]!, poly[i + 1]!, poly[i]!])
+          positions.push(x, heightAt(city.terrain, x, z) + KERB + 0.01, z);
+      }
+    }
+  }
+  if (!positions.length) return;
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+  geometry.computeVertexNormals();
+  const paving = new Mesh(geometry, new MeshStandardMaterial({
+    color: "#98765a", roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8,
+  }));
+  paving.name = "alley-paving";
+  paving.receiveShadow = shadows;
+  return paving;
 }
 
 /** A flat ground plane under the whole area. */
@@ -142,8 +180,9 @@ export function buildBuildingMeshes(buildings: readonly CityBuilding[], palette:
   if (buildings.length === 0) return group;
   const box = new BoxGeometry(1, 1, 1);
   box.translate(0, 0.5, 0);
-  const walls = new InstancedMesh(box, facadeMaterial(), buildings.length);
-  const roofs = new InstancedMesh(box, new MeshStandardMaterial({ color: palette.roof, roughness: 0.9 }), buildings.length);
+  const count = buildings.reduce((sum, b) => sum + (b.wings?.length ?? 1), 0);
+  const walls = new InstancedMesh(box, facadeMaterial(), count);
+  const roofs = new InstancedMesh(box, new MeshStandardMaterial({ color: palette.roof, roughness: 0.9 }), count);
   const houses = buildings.filter((b) => b.kind === "house").length;
   const capGeometry = new ConeGeometry(Math.SQRT1_2, 1, 4, 1);
   capGeometry.rotateY(Math.PI / 4);
@@ -154,21 +193,28 @@ export function buildBuildingMeshes(buildings: readonly CityBuilding[], palette:
   const up = new Vector3(0, 1, 0);
   const color = new Color();
   let n = 0;
+  let wall = 0;
   let c = 0;
   buildings.forEach((b, i) => {
     const roll = mulberry32(Math.round(b.x * 131 + b.z * 71) ^ i)();
     const colours = palette.districts[b.district] ?? ["#cccccc"];
     color.set(colours[Math.floor(roll * colours.length) % colours.length]!);
     q.setFromAxisAngle(up, b.yaw);
-    m.compose(new Vector3(b.x, b.y, b.z), q, new Vector3(b.width, b.height, b.depth));
-    walls.setMatrixAt(i, m);
-    walls.setColorAt(i, color);
+    for (const wing of b.wings ?? [{ x: 0, z: 0, width: b.width, depth: b.depth }]) {
+      const position = new Vector3(wing.x, 0, wing.z).applyQuaternion(q).add(new Vector3(b.x, b.y, b.z));
+      m.compose(position, q, new Vector3(wing.width, b.height, wing.depth));
+      walls.setMatrixAt(wall, m);
+      walls.setColorAt(wall++, color);
+      if (b.kind !== "house") {
+        position.y += b.height;
+        const inset = b.wings ? 1 : 0.96;
+        m.compose(position, q, new Vector3(wing.width * inset, 0.6, wing.depth * inset));
+        roofs.setMatrixAt(n++, m);
+      }
+    }
     if (b.kind === "house") {
       m.compose(new Vector3(b.x, b.y + b.height, b.z), q, new Vector3(b.width * 1.08, Math.min(b.width, b.depth) * 0.4, b.depth * 1.08));
       caps.setMatrixAt(c++, m);
-    } else {
-      m.compose(new Vector3(b.x, b.y + b.height, b.z), q, new Vector3(b.width * 0.96, 0.6, b.depth * 0.96));
-      roofs.setMatrixAt(n++, m);
     }
   });
   roofs.count = n;

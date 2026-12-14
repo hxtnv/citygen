@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Optional street frontage, pedestrian alleys, infill and footprint expansion for downtown and shop blocks.
+- Optional L-shaped, U-shaped and courtyard buildings with wing dimensions in the city data and matching meshes.
+
 ## 0.1.1
 
 - New `citygen/core` entry: the generator alone, plain data out, no three.js import.

@@ -26,8 +26,12 @@ export interface TownKit {
 export interface TerrainStamp {
   /** The city block it stands on (`BlockShape.key`). */
   lot?: string;
+  /** Street lot before expansion, used to keep the shape and orientation stable. */
+  streetLot?: { x: number; z: number; size: [number, number] };
   /** `KitBuilding.id`. */
   block: string;
+  /** Fitted dimensions for a variable-width box, otherwise use the kit size. */
+  size?: [number, number];
   /** Its footprint's centre, on the ground. */
   at: Vec3Tuple;
   /** Quarter turns about Y (unused when `yaw` is set). */

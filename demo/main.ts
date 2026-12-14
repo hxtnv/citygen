@@ -44,6 +44,7 @@ scene.add(sun, sun.target);
 
 // --- Settings ------------------------------------------------------------------------------
 interface DemoSettings extends CitySettings {
+  alleyPaving: boolean;
   curvy: number;
   culdesacs: number;
   density: number;
@@ -54,6 +55,7 @@ interface DemoSettings extends CitySettings {
 const knobsOf = (c: TownCharacter) => TOWN_CHARACTER_KNOBS[c];
 const settings: DemoSettings = {
   ...DEFAULT_CITY,
+  alleyPaving: true,
   ...knobsOf(DEFAULT_CITY.character),
   crossStreet: true,
 };
@@ -87,7 +89,7 @@ function regenerate(): void {
     scene.remove(group);
     dispose(group);
   }
-  group = buildCityMeshes(city);
+  group = buildCityMeshes(city, { alleyPaving: settings.alleyPaving });
   scene.add(group);
   const t2 = performance.now();
   // Shadows cover the town.
@@ -100,7 +102,9 @@ function regenerate(): void {
   cam.near = 10;
   cam.far = 1400;
   cam.updateProjectionMatrix();
-  stats.textContent = `${city.layout.roads.length} streets, ${city.layout.junctions.length} junctions, ${city.blocks.length} blocks, ${city.buildings.length} buildings, ${city.trees.length} trees | generate ${(t1 - t0).toFixed(0)} ms, meshes ${(t2 - t1).toFixed(0)} ms`;
+  const counts = (["L", "U", "courtyard"] as const).map((key) => city!.buildings.filter((b) => b.shape === key).length);
+  const summary = counts.some(Boolean) ? " | L " + counts[0] + " · U " + counts[1] + " · Courtyard " + counts[2] : "";
+  stats.textContent = `${city.layout.roads.length} streets, ${city.layout.junctions.length} junctions, ${city.blocks.length} blocks, ${city.buildings.length} buildings, ${city.trees.length} trees${summary} | generate ${(t1 - t0).toFixed(0)} ms, meshes ${(t2 - t1).toFixed(0)} ms`;
 }
 
 // --- Camera presets ------------------------------------------------------------------------
@@ -137,7 +141,7 @@ function view(name: string): void {
 
 // --- Panel ---------------------------------------------------------------------------------
 if (!shot) {
-  const gui = new GUI({ title: "citygen" });
+  const gui = new GUI({ title: "citygen", width: 330 });
   const again = (): void => regenerate();
   gui.add(settings, "seed", 1, 9999, 1).onFinishChange(again);
   gui
@@ -157,6 +161,16 @@ if (!shot) {
     gui.controllersRecursive().forEach((ctl) => ctl.updateDisplay());
     regenerate();
   });
+  const shapes = gui.addFolder("Building shapes");
+  shapes.add(settings, "lShaped").name("L-shaped").onChange(again);
+  shapes.add(settings, "uShaped").name("U-shaped").onChange(again);
+  shapes.add(settings, "courtyardBuildings").name("Courtyard").onChange(again);
+  shapes.add(settings, "shapeFrequency", 0, 1, 0.05).name("Shape frequency").onFinishChange(again);
+  const density = gui.addFolder("Building density");
+  density.domElement.style.setProperty("--name-width", "82%");
+  density.add(settings, "fillInteriors").name("Fill block interiors").onChange(again);
+  density.add(settings, "fillUnusedLots").name("Fill unused lots").onChange(again);
+  density.add(settings, "expandFootprints").name("Expand building footprints").onChange(again);
   const layout = gui.addFolder("Layout");
   layout.add(settings, "width", 150, 900, 10).onFinishChange(again);
   layout.add(settings, "depth", 150, 900, 10).onFinishChange(again);
@@ -176,6 +190,15 @@ if (!shot) {
   build.add(settings, "parking", 0, 1, 0.01).name("parking lots").onFinishChange(again);
   build.add(settings, "minHeight", 3, 20, 0.5).name("min height").onFinishChange(again);
   build.add(settings, "maxHeight", 10, 200, 1).name("max height").onFinishChange(again);
+  const frontage = build.addFolder("Street frontage");
+  frontage.domElement.style.setProperty("--name-width", "82%");
+  frontage.add(settings, "fitWidths").name("Fill available street frontage").onChange(again);
+  frontage.add(settings, "fitDepths").name("Allow shallower buildings").onChange(again);
+  frontage.add(settings, "cornerFirst").name("Prioritize street corners").onChange(again);
+  frontage.add(settings, "attachedRows").name("Arrange buildings in rows").onChange(again);
+  frontage.add(settings, "alignFronts").name("Align buildings to sidewalk").onChange(again);
+  frontage.add(settings, "pedestrianAlleys").name("Pedestrian alleys").onChange(again);
+  frontage.add(settings, "alleyPaving").name("Show alley paving").onChange(again);
   build.add(settings, "trees").onChange(again);
   streets.add(settings, "crossings").name("zebra crossings").onChange(again);
   const cam = gui.addFolder("Camera");

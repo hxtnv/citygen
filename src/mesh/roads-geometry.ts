@@ -626,7 +626,7 @@ const LOT_LINE = 0.12;
 type TileVert = [number, number, number, number, number];
 
 /** A convex polygon of {@link TileVert}s clipped to a convex outline (either way round). */
-function clipConvex(poly: TileVert[], clip: readonly [number, number][]): TileVert[] {
+export function clipConvex(poly: TileVert[], clip: readonly [number, number][]): TileVert[] {
   // Counter-clockwise (inside to the left of each edge), whichever way it was given.
   let area = 0;
   for (let i = 0; i < clip.length; i++) {

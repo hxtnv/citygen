@@ -125,6 +125,51 @@ three.js is the built-in renderer: `citygen` adds `buildCityMeshes` and the othe
 
 The per-character knob defaults are exported as `TOWN_CHARACTER_KNOBS`.
 
+### Building density
+
+These three independent switches default to off and apply to enclosed shops and downtown blocks with the built-in kit. They preserve reserved lots and pedestrian alleys. The generator checks the entire building envelope, including any courtyard, before placing neighbours.
+
+| Control | Setting | Effect |
+| --- | --- | --- |
+| Fill block interiors | `fillInteriors` | Search behind the street rows for 12 m or 8 m square buildings, including in shop blocks. |
+| Fill unused lots | `fillUnusedLots` | Retry street gaps with 6 × 8 m buildings. |
+| Expand building footprints | `expandFootprints` | Grow buildings by up to 6 m at the rear and 3 m on either side in 1 m steps after infill. Expansion preserves the original shape and orientation. |
+
+For more buildings try the first two switches. To increase ground coverage without adding buildings use expansion. Interior infill can enclose open spaces and does not guarantee a walking route to each building.
+
+### Building shapes
+
+The demo's **Building shapes** controls work independently and default to off. Street-facing shops and downtown buildings using the built-in kit can use the following footprints.
+
+| Setting | Minimum width × depth | Outdoor space |
+| --- | --- | --- |
+| `lShaped` | 12 × 12 m | Side recess on either side |
+| `uShaped` | 16 × 12 m | Forecourt facing the street |
+| `courtyardBuildings` | 18 × 16 m | Court with a 3 m street entrance |
+
+`shapeFrequency` (0–1, default 0.65) sets the probability per eligible lot. The generator picks uniformly among enabled shapes that fit. Custom kits keep their original geometry. These options reduce built area while preserving the street plan, building positions and heights.
+
+For shaped buildings, `width` and `depth` describe the bounding rectangle. Use `wings` for rendering and collision so the outdoor space remains accessible. Each wing's centre is relative to the building centre in metres, with +Z facing the street. Apply the building yaw and translation to each wing. Buildings without wings retain their original footprint.
+
+### Street frontage
+
+Each option defaults to `false` and works independently on enclosed downtown and shop blocks. Compare layouts with a fixed seed under **Buildings → Street frontage** in the demo.
+
+| Option | Effect |
+|---|---|
+| `fitWidths` | Fit the remaining frontage or retry with a 6 m parcel. |
+| `fitDepths` | Allow shallower buildings. Try a 9 m depth where a deeper building is obstructed. |
+| `cornerFirst` | Try both ends of every eligible edge before filling the middle. Longer streets have priority when corner lots compete. |
+| `attachedRows` | Leave just 1 mm between neighbours along a row to avoid floating-point overlaps. |
+| `alignFronts` | Set façades 0.45 m behind each straightened block edge. |
+| `pedestrianAlleys` | Keep a 3 m strip clear of buildings and trees from the midpoint of the longest edge when it spans at least 40 m. |
+
+```ts
+const city = generateCity({ seed: 5, attachedRows: true, fitWidths: true });
+```
+
+The two fitting options apply only to the built-in boxes. Use each placement's `width` and `depth` when rendering them. Supplying a custom `kit` preserves its dimensions. The demo shows reserved alleys as contrasting paving. Disable **Show alley paving** or call `buildCityMeshes(city, { alleyPaving: false })` to hide the surface while keeping the passage clear. The reserved rectangle on each eligible `city.terrain.blocks` entry is clipped to the block for rendering. Irregular blocks may interrupt the passage. With any applicable option enabled, the generator also runs the original fill for affected blocks to preserve the seed sequence for other districts.
+
 ## How it works
 
 1. **Street plan** (`core/town-plan.ts`). A main street through the middle, side streets off it at uneven spacing, back streets and alleys, then residential streets grown outward as loops and cul-de-sacs, each one kept clear of the others so there is room for a lot on each side. The plan is just nodes and streets between them.
